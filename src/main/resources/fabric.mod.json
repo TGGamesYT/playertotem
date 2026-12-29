@@ -3,33 +3,18 @@
   "id": "playertotem",
   "version": "${version}",
   "name": "PlayerTotem",
-  "description": "Changes the totem of undying to your skin's generated 2d totem",
+  "description": "${description}",
   "authors": ["TGdoesCode"],
-  "contact": {},
   "license": "MIT",
   "icon": "assets/playertotem/icon.png",
-  "environment": "*",
+  "environment": "client",
   "entrypoints": {
-    "fabric-datagen": [
-      "dev.tggamesyt.playertotem.client.PlayertotemDataGenerator"
-    ],
-    "client": [
-      "dev.tggamesyt.playertotem.client.PlayertotemClient"
-    ],
-    "main": [
-      "dev.tggamesyt.playertotem.Playertotem"
-    ]
+    "modmenu": ["dev.tggamesyt.playertotem.ModMenuEntry"]
   },
   "mixins": [
-    "playertotem.mixins.json",
-    {
-      "config": "playertotem.client.mixins.json",
-      "environment": "client"
-    }
+    "playertotem.mixins.json"
   ],
   "depends": {
-    "fabricloader": ">=${loader_version}",
-    "fabric-api": "*",
-    "minecraft": ">=${minecraft_version}"
+    "minecraft": ">=${min}"
   }
 }

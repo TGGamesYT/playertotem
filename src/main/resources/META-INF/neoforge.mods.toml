@@ -1,0 +1,24 @@
+modLoader = "javafml"
+loaderVersion = "[1,)"
+license = "MIT"
+
+[[mods]]
+modId = "playertotem"
+version = "${version}"
+displayName = "PlayerTotem"
+authors = "TGdoesCode"
+logoFile = "assets/playertotem/icon.png"
+iconFile = "assets/playertotem/icon.png"
+logoBlur = false
+iconBlur = false
+description = "${description}"
+
+[[mixins]]
+config = "playertotem.mixins.json"
+
+[[dependencies.playertotem]]
+modId = "minecraft"
+type = "required"
+versionRange = "[${min},)"
+ordering = "NONE"
+side = "CLIENT"

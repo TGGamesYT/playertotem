@@ -1,0 +1,20 @@
+modLoader = "lowcodefml"
+loaderVersion = "[1,)"
+license = "MIT"
+clientSideOnly = true
+
+[[mods]]
+modId = "playertotem"
+version = "${version}"
+displayName = "PlayerTotem"
+authors = "TGdoesCode"
+logoFile = "assets/playertotem/icon.png"
+logoBlur = false
+description = "${description}"
+
+[[dependencies.playertotem]]
+modId = "minecraft"
+mandatory = true
+versionRange = "[${min},)"
+ordering = "NONE"
+side = "CLIENT"

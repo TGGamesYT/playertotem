@@ -1,105 +1,192 @@
+import org.objectweb.asm.ClassReader
+import org.objectweb.asm.ClassWriter
+import org.objectweb.asm.Type
+import org.objectweb.asm.commons.ClassRemapper
+import org.objectweb.asm.commons.Remapper
+
 plugins {
-    id 'fabric-loom' version '1.15-SNAPSHOT'
-    id 'maven-publish'
+    id 'net.fabricmc.fabric-loom' version "${loom_version}"
 }
 
-version = project.mod_version
-group = project.maven_group
-
-base {
-    archivesName = project.archives_base_name
-}
-
-loom {
-    splitEnvironmentSourceSets()
-
-    mods {
-        "playertotem" {
-            sourceSet sourceSets.main
-            sourceSet sourceSets.client
-        }
-    }
-}
-
-fabricApi {
-    configureDataGeneration {
-        client = true
-    }
-}
+version = mod_version
 
 repositories {
-    // Add repositories to retrieve artifacts from in here.
-    // You should only use this when depending on other mods because
-    // Loom adds the essential maven repositories to download Minecraft and libraries from automatically.
-    // See https://docs.gradle.org/current/userguide/declaring_repositories.html
-    // for more information about repositories.
+    exclusiveContent {
+        forRepository { maven { url = 'https://api.modrinth.com/maven' } }
+        filter { includeGroup 'maven.modrinth' }
+    }
+    exclusiveContent {
+        forRepository { maven { url = 'https://maven.neoforged.net/releases' } }
+        filter { includeGroup 'net.neoforged.fancymodloader' }
+    }
 }
 
 dependencies {
-    // To change the versions see the gradle.properties file
-    minecraft "com.mojang:minecraft:${project.minecraft_version}"
-    mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
-    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
-
-    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
-}
-
-processResources {
-    inputs.property "version", project.version
-    inputs.property "minecraft_version", project.minecraft_version
-    inputs.property "loader_version", project.loader_version
-    filteringCharset "UTF-8"
-
-    filesMatching("fabric.mod.json") {
-        expand "version": project.version,
-                "minecraft_version": project.minecraft_version,
-                "loader_version": project.loader_version
-    }
-}
-
-def targetJavaVersion = 17
-tasks.withType(JavaCompile).configureEach {
-    // ensure that the encoding is set to UTF-8, no matter what the system default is
-    // this fixes some edge cases with special characters not displaying correctly
-    // see http://yodaconditions.net/blog/fix-for-java-file-encoding-problems-with-gradle.html
-    // If Javadoc is generated, this must be specified in that task too.
-    it.options.encoding = "UTF-8"
-    if (targetJavaVersion >= 10 || JavaVersion.current().isJava10Compatible()) {
-        it.options.release.set(targetJavaVersion)
-    }
+    minecraft "com.mojang:minecraft:${minecraft_version}"
+    implementation "net.fabricmc:fabric-loader:${fabric_loader_version}"
+    implementation "maven.modrinth:modmenu:${modmenu_version}" // optional
+    compileOnly "org.lwjgl:lwjgl-tinyfd:3.3.1" // was part of Minecraft before 26.3
+    compileOnly('net.neoforged.fancymodloader:loader:2.0.17') { transitive = false } // for NeoForgeEntry
 }
 
 java {
-    def javaVersion = JavaVersion.toVersion(targetJavaVersion)
-    if (JavaVersion.current() < javaVersion) {
-        toolchain.languageVersion = JavaLanguageVersion.of(targetJavaVersion)
+    toolchain.languageVersion = JavaLanguageVersion.of(25)
+}
+
+compileJava {
+    options.release = 17 // Minecraft 1.20 runs on Java 17
+    options.encoding = 'UTF-8'
+}
+
+processResources {
+    def props = [version: mod_version, min: minecraft_min, description: mod_description]
+    inputs.properties(props)
+    filesMatching(['fabric.mod.json', 'META-INF/*.toml']) {
+        expand(props)
     }
-    // Loom will automatically attach sourcesJar to a RemapSourcesJar task and to the "build" task
-    // if it is present.
-    // If you remove this line, sources will not be generated.
-    withSourcesJar()
+}
+
+// The jar is for all versions of Minecraft and for Fabric, Forge and NeoForge.
+// Everything the mod uses has been the same since 1.20, apart from its names. The ones in the source are Mojang's since 26.1.
+// Before that, the game had its own names on Fabric and, before 1.20.6, on Forge. On NeoForge and newer versions of Forge only
+// the ones for drawing on the screen were different. The jar has a copy of the code for each of those, and MixinSelector picks one
+def names = '''
+#                                                                  Fabric                     Forge      before 26.1
+net/minecraft/client/Minecraft                                     net/minecraft/class_310
+net/minecraft/client/Minecraft.getInstance                         method_1551                m_91087_
+net/minecraft/client/Minecraft.getUser                             method_1548                m_91094_
+net/minecraft/client/Minecraft.gameDirectory                       field_1697                 f_91069_
+net/minecraft/client/Minecraft.reloadResourcePacks                 method_1521                m_91391_
+net/minecraft/client/Minecraft.setScreenAndShow                    method_1507                m_91152_   setScreen
+net/minecraft/client/User                                          net/minecraft/class_320
+net/minecraft/client/User.getProfileId                             method_44717               m_240411_
+com/mojang/blaze3d/platform/NativeImage                            net/minecraft/class_1011
+com/mojang/blaze3d/platform/NativeImage.getWidth                   method_4307                m_84982_
+com/mojang/blaze3d/platform/NativeImage.getHeight                  method_4323                m_85084_
+com/mojang/blaze3d/platform/NativeImage.pixels                     field_4988                 f_84964_
+net/minecraft/client/renderer/texture/SpriteContents               net/minecraft/class_7764
+net/minecraft/client/renderer/texture/SpriteContents.width         method_45807               m_246492_
+net/minecraft/client/renderer/texture/SpriteContents.height        method_45815               m_245330_
+net/minecraft/client/renderer/texture/SpriteContents.originalImage field_40539                f_243904_
+net/minecraft/client/renderer/texture/SpriteContents.byMipLevel    field_40540                f_243731_
+net/minecraft/client/renderer/texture/TextureAtlasSprite           net/minecraft/class_1058
+net/minecraft/client/renderer/texture/TextureAtlasSprite.contents  method_45851               m_245424_
+net/minecraft/client/renderer/texture/TextureAtlas                 net/minecraft/class_1059
+net/minecraft/client/renderer/texture/TextureAtlas.texturesByName  field_5280                 f_118264_
+net/minecraft/client/renderer/texture/TextureAtlas.sprites         field_5277
+net/minecraft/client/renderer/texture/TextureAtlas.uploadInitialContents  method_76314
+net/minecraft/client/gui/render/GuiRenderer                        net/minecraft/class_11228
+net/minecraft/client/gui/render/GuiRenderer.invalidateItemAtlas    method_70896
+net/minecraft/network/chat/Component                               net/minecraft/class_2561
+net/minecraft/network/chat/Component.literal                       method_43470               m_237113_
+net/minecraft/network/chat/MutableComponent                        net/minecraft/class_5250
+net/minecraft/client/gui/Font                                      net/minecraft/class_327
+net/minecraft/client/gui/GuiGraphicsExtractor                      net/minecraft/class_332    net/minecraft/client/gui/GuiGraphics net/minecraft/client/gui/GuiGraphics
+net/minecraft/client/gui/GuiGraphicsExtractor.fill                 method_25294               m_280509_
+net/minecraft/client/gui/GuiGraphicsExtractor.centeredText         method_25300               m_280137_  drawCenteredString
+net/minecraft/client/gui/screens/Screen                            net/minecraft/class_437
+net/minecraft/client/gui/screens/Screen.init                       method_25426               m_7856_
+net/minecraft/client/gui/screens/Screen.onClose                    method_25419               m_7379_
+net/minecraft/client/gui/screens/Screen.onFilesDrop                method_29638               m_7400_
+net/minecraft/client/gui/screens/Screen.addRenderableWidget        method_37063               m_142416_
+net/minecraft/client/gui/screens/Screen.width                      field_22789                f_96543_
+net/minecraft/client/gui/screens/Screen.height                     field_22790                f_96544_
+net/minecraft/client/gui/screens/Screen.font                       field_22793                f_96547_
+net/minecraft/client/gui/components/Button                         net/minecraft/class_4185
+net/minecraft/client/gui/components/Button.builder                 method_46430               m_253074_
+net/minecraft/client/gui/components/Button.setMessage              method_25355               m_93666_
+net/minecraft/client/gui/components/Button$Builder                 net/minecraft/class_4185$class_7840
+net/minecraft/client/gui/components/Button$Builder.bounds          method_46434               m_252987_
+net/minecraft/client/gui/components/Button$Builder.build           method_46431               m_253136_
+net/minecraft/client/gui/components/Button$OnPress                 net/minecraft/class_4185$class_4241
+net/minecraft/client/gui/components/Button$OnPress.onPress         onPress                    m_93750_
+net/minecraft/client/gui/components/EditBox                        net/minecraft/class_342
+net/minecraft/client/gui/components/EditBox.setValue               method_1852                m_94144_
+net/minecraft/client/gui/components/EditBox.setMaxLength           method_1880                m_94199_
+net/minecraft/client/gui/components/EditBox.setResponder           method_1863                m_94151_
+net/minecraft/client/gui/components/Renderable                     net/minecraft/class_4068
+net/minecraft/client/gui/components/events/GuiEventListener        net/minecraft/class_364
+net/minecraft/client/gui/narration/NarratableEntry                 net/minecraft/class_6379
+net/minecraft/client/gui/narration/NarrationElementOutput          net/minecraft/class_6382
+net/minecraft/client/gui/narration/NarratableEntry$NarrationPriority      net/minecraft/class_6379$class_6380
+net/minecraft/client/gui/narration/NarratableEntry$NarrationPriority.NONE field_33784         NONE
+# the methods of the class Contents in SettingsScreen
+Contents.extractRenderState                                        method_25394               m_88315_   render
+Contents.setFocused                                                method_25365               m_93692_
+Contents.isFocused                                                 method_25370               m_93696_
+Contents.narrationPriority                                         method_37018               m_142684_
+Contents.updateNarration                                           method_37020               m_142291_
+'''.readLines().findAll { it && !it.startsWith('#') }*.split(/\s+/)
+
+/** Copies the code that uses Minecraft into a package of its own, with other names for Minecraft's code. */
+@CacheableTask
+abstract class CopyClasses extends DefaultTask {
+    /** The mod's own classes with Minecraft's code in them, and where names that they inherit are from. */
+    static final OWN = [
+        'SkinTotem': null,
+        'SettingsScreen': 'net/minecraft/client/gui/screens/Screen',
+        'SettingsScreen$Contents': 'Contents',
+        'mixin/NativeImageMixin': 'com/mojang/blaze3d/platform/NativeImage',
+        'mixin/SpriteContentsMixin': 'net/minecraft/client/renderer/texture/SpriteContents',
+        'mixin/TextureAtlasMixin': 'net/minecraft/client/renderer/texture/TextureAtlas',
+        'mixin/SpriteUploadMixin': 'net/minecraft/client/renderer/texture/TextureAtlas',
+        'mixin/GuiRendererMixin': 'net/minecraft/client/gui/render/GuiRenderer',
+    ]
+
+    @InputFiles @PathSensitive(PathSensitivity.RELATIVE)
+    abstract ConfigurableFileCollection getClasses()
+    @Input
+    abstract Property<String> getPackageName()
+    @Input
+    abstract MapProperty<String, String> getNames()
+    @OutputDirectory
+    abstract DirectoryProperty getOutput()
+    @Inject
+    abstract FileSystemOperations getFiles()
+
+    @TaskAction
+    void copy() {
+        def names = names.get()
+        def root = 'dev/tggamesyt/playertotem/'
+        def own = OWN.collectEntries { [root + it.key, it.value] }
+        def remapper = new Remapper() {
+            String map(String type) {
+                if (own.containsKey(type)) return type.replaceFirst('(mixin/)?(?=[^/]*$)', '$1' + packageName.get() + '/')
+                names[type] ?: type
+            }
+            String member(String owner, String name) { names[(own[owner] ?: owner) + '.' + name] ?: name }
+            String mapMethodName(String owner, String name, String descriptor) { member(owner, name) }
+            String mapFieldName(String owner, String name, String descriptor) { member(owner, name) }
+            // of lambdas, whose type is what they return
+            String mapInvokeDynamicMethodName(String name, String descriptor) { member(Type.getReturnType(descriptor).internalName, name) }
+        }
+        def dir = output.get().asFile
+        files.delete { delete(dir) }
+        own.keySet().each { name ->
+            def reader = new ClassReader(classes.asFileTree.matching { include name + '.class' }.singleFile.bytes)
+            def writer = new ClassWriter(0)
+            reader.accept(new ClassRemapper(writer, remapper), 0)
+            def target = new File(dir, remapper.map(name) + '.class')
+            target.parentFile.mkdirs()
+            target.bytes = writer.toByteArray()
+        }
+    }
+}
+
+['fabric', 'forge', 'before26'].eachWithIndex { version, i ->
+    def copy = tasks.register("${version}Classes", CopyClasses) {
+        classes.from sourceSets.main.output.classesDirs
+        packageName = version
+        it.names = names.findAll { it.size() > i + 1 }.collectEntries { [it[0], it[i + 1]] }
+        output = layout.buildDirectory.dir("${version}Classes")
+    }
+    tasks.named('jar') { from copy }
 }
 
 jar {
-    from("LICENSE") {
-        rename { "${it}_${project.archives_base_name}" }
-    }
-}
-
-// configure the maven publication
-publishing {
-    publications {
-        create("mavenJava", MavenPublication) {
-            artifactId = project.archives_base_name
-            from components.java
-        }
-    }
-
-    // See https://docs.gradle.org/current/userguide/publishing_maven.html for information on how to set up publishing.
-    repositories {
-        // Add repositories to publish to here.
-        // Notice: This block does NOT have the same function as the block in the top level.
-        // The repositories here will be used for publishing your artifact, not for
-        // retrieving dependencies.
-    }
+    from 'LICENSE.txt'
+    manifest.attributes(
+        'MixinConfigs': 'playertotem.mixins.json', // read by Forge
+        'Fabric-Loom-Mixin-Remap-Type': 'static' // read by Fabric tools
+    )
 }
